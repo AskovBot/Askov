@@ -9,15 +9,13 @@ on:
 
 jobs:
   ci:
-    name: typecheck, build and test
+    name: syntax check and test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ruby/setup-ruby@v1
         with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm test
+          ruby-version: "3.3"
+      - run: ruby -c lib/askov.rb
+      - run: find lib test bin -name "*.rb" -exec ruby -c {} \;
+      - run: ruby -Ilib -Itest test/run_tests.rb

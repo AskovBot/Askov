@@ -1,0 +1,106 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+$stdout.sync = true
+$stderr.sync = true
+
+$LOAD_PATH.unshift File.expand_path("../lib", __dir__)
+
+require "askov"
+
+def print_help
+  puts <<~HELP
+    Askov #{Askov::VERSION} — GitHub automation bot
+    Usage:
+      askov serve        Start the webhook server (default)
+      askov --help       Show this help
+      askov --version    Show the version
+
+    Environment variables:
+      ASKOV_APP_ID       GitHub App ID. With ASKOV_PRIVATE_KEY and
+                         ASKOV_INSTALLATION_ID, the bot authenticates as a
+                         GitHub App (recommended). Takes priority over
+                         GITHUB_TOKEN when all three are set.
+      ASKOV_PRIVATE_KEY  Private key of the GitHub App: the .pem contents,
+                         or the path of the .pem file. Never commit it.
+      ASKOV_INSTALLATION_ID
+                         Installation ID of the GitHub App.
+      GITHUB_TOKEN       Personal access token with repo access. Used when
+                         the GitHub App variables are not set.
+      WEBHOOK_SECRET   Secret configured on the GitHub webhook. Optional, but
+                       recommended: without it, webhook signatures are not verified.
+      OPENROUTER_API_KEY
+                       API key for OpenRouter, used for the install analysis
+                       (see README). Optional: without it, the analysis is
+                       skipped and the bot keeps working.
+      OPENROUTER_MODEL Model used for the install analysis on OpenRouter.
+                       Default: openai/gpt-4o-mini.
+      PORT             Port the server listens on. Default: 3000.
+
+    The server listens on POST /webhooks/github for GitHub webhook events and
+    answers GET / with a small status document.
+  HELP
+end
+
+def main
+  args = ARGV
+  if args.include?("--help") || args.include?("-h")
+    print_help
+    return
+  end
+  if args.include?("--version") || args.include?("-v")
+    puts Askov::VERSION
+    return
+  end
+
+  command = args[0] || "serve"
+  unless command == "serve"
+    warn "Unknown command: #{command}"
+    print_help
+    exit 1
+  end
+
+  begin
+    auth = Askov::GitHubApp.resolve_auth(ENV)
+  rescue ArgumentError => e
+    warn e.message
+    exit 1
+  end
+  if auth.nil?
+    warn "No GitHub authentication configured. Set ASKOV_APP_ID, ASKOV_PRIVATE_KEY and " \
+         "ASKOV_INSTALLATION_ID (GitHub App mode), or GITHUB_TOKEN (personal access token). " \
+         "See `askov --help`."
+    exit 1
+  end
+
+  webhook_secret = ENV["WEBHOOK_SECRET"]
+  warn "Warning: WEBHOOK_SECRET is not set, webhook signatures will not be verified." if webhook_secret.nil?
+
+  openrouter_api_key = ENV["OPENROUTER_API_KEY"]
+  openrouter_model = ENV["OPENROUTER_MODEL"] || Askov::OpenRouter::DEFAULT_MODEL
+  warn "Warning: OPENROUTER_API_KEY is not set, the install analysis will be skipped." if openrouter_api_key.nil?
+
+  port = (ENV["PORT"] || "3000").to_i
+  kind, value = auth
+  server_options = {
+    port: port,
+    webhook_secret: webhook_secret,
+    openrouter_api_key: openrouter_api_key,
+    openrouter_model: openrouter_model
+  }
+  server = if kind == :app
+             Askov::Server.create_webhook_server(
+               **server_options,
+               get_token: -> { value.get_token }
+             )
+           else
+             Askov::Server.create_webhook_server(**server_options, token: value)
+           end
+
+  puts "Askov #{Askov::VERSION} listening on http://localhost:#{port}/"
+  puts(kind == :app ? "Authentication: GitHub App" : "Authentication: personal access token (GITHUB_TOKEN)")
+  puts "Webhook endpoint: http://localhost:#{port}/webhooks/github"
+  server.start
+end
+
+main
