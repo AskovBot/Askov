@@ -30,8 +30,21 @@ describe("scaffoldFiles", () => {
     assert.match(css, /font-family/);
   });
 
+  it("generates a python-api project", () => {
+    const files = scaffoldFiles("python-api", "my-py-api");
+    const paths = files.map((file) => file.path);
+    assert.deepEqual(paths, ["main.py", "README.md"]);
+    const main = files.find((file) => file.path === "main.py")?.content ?? "";
+    assert.match(main, /NAME = "my-py-api"/);
+    assert.match(main, /listening on http:\/\/localhost/);
+    assert.match(main, /\/api\/health/);
+    assert.match(main, /http\.server/);
+    const readme = files.find((file) => file.path === "README.md")?.content ?? "";
+    assert.match(readme, /^# my-py-api/m);
+  });
+
   it("leaves no unrendered placeholders", () => {
-    for (const type of ["node-api", "static-site"] as const) {
+    for (const type of ["node-api", "static-site", "python-api"] as const) {
       for (const file of scaffoldFiles(type, "demo")) {
         assert.ok(!file.content.includes("{{NAME}}"), `${type}/${file.path} still has a placeholder`);
         assert.ok(file.content.trim().length > 0, `${type}/${file.path} is empty`);

@@ -3,7 +3,7 @@ import type { AskovConfig, ScaffoldType } from "./config.js";
 import { SCAFFOLD_TYPES } from "./config.js";
 import { scaffoldFiles } from "./scaffold.js";
 
-export type CommandName = "help" | "scaffold" | "label" | "close" | "summary";
+export type CommandName = "help" | "scaffold" | "label" | "close" | "summary" | "triage";
 
 export interface ParsedCommand {
   name: CommandName | "unknown";
@@ -43,7 +43,7 @@ export function parseCommand(body: string): ParsedCommand | null {
   const parts = line.split(/\s+/).filter((part) => part !== "");
   const name = (parts[0] ?? "").toLowerCase();
   const args = parts.slice(1);
-  const known: CommandName[] = ["help", "scaffold", "label", "close", "summary"];
+  const known: CommandName[] = ["help", "scaffold", "label", "close", "summary", "triage"];
   if (name === "") return { name: "unknown", args: [], raw: line };
   if ((known as string[]).includes(name)) {
     return { name: name as CommandName, args, raw: line };
@@ -57,10 +57,12 @@ function helpText(config: AskovConfig): string {
   if (config.commands.scaffold) {
     lines.push("- `@askovbot scaffold api` — generate a small TypeScript REST API in this repository");
     lines.push("- `@askovbot scaffold site` — generate a small static website in this repository");
+    lines.push("- `@askovbot scaffold python-api` — generate a small Python REST API in this repository");
   }
   if (config.commands.label) lines.push("- `@askovbot label <name>` — add a label to this issue or pull request");
   if (config.commands.close) lines.push("- `@askovbot close` — close this issue or pull request");
   if (config.commands.summary) lines.push("- `@askovbot summary` — summarize this issue or pull request");
+  if (config.commands.triage) lines.push("- `@askovbot triage` — apply labels from the issue text using the `triage` map in askov.yml");
   lines.push("");
   lines.push("Configuration lives in `askov.yml` — see https://github.com/AskovBot/askov-config");
   return lines.join("\n");
@@ -79,9 +81,10 @@ async function runScaffold(ctx: CommandContext, args: string[]): Promise<string>
   let type: ScaffoldType | null = null;
   if (requested === "api") type = "node-api";
   else if (requested === "site") type = "static-site";
+  else if (requested === "python-api") type = "python-api";
   else if (requested === "") type = ctx.config.scaffold.default;
   if (type === null || !(SCAFFOLD_TYPES as readonly string[]).includes(type)) {
-    return `Unknown scaffold type \`${requested}\`. Available types: \`api\`, \`site\`.`;
+    return `Unknown scaffold type \`${requested}\`. Available types: \`api\`, \`site\`, \`python-api\`.`;
   }
   const directory = ctx.config.scaffold.directory.replace(/^\/+|\/+$/g, "");
   const files = scaffoldFiles(type, ctx.repo);
@@ -119,6 +122,62 @@ async function runLabel(ctx: CommandContext, args: string[]): Promise<string> {
 async function runClose(ctx: CommandContext): Promise<string> {
   await ctx.client.closeIssue(ctx.owner, ctx.repo, ctx.issueNumber);
   return `Closed this ${ctx.issue.pull_request ? "pull request" : "issue"} as requested by @${ctx.sender}.`;
+}
+
+async function runTriage(ctx: CommandContext): Promise<string> {
+  const rules = ctx.config.triage;
+  const keywords = Object.keys(rules);
+  if (keywords.length === 0) {
+    return [
+      "No triage rules are configured in this repository.",
+      "",
+      "Add a `triage` map to `askov.yml` to map keywords to labels, for example:",
+      "",
+      "```yaml",
+      "triage:",
+      "  bug: bug",
+      "  erro: bug",
+      "  docs: documentation",
+      "```",
+    ].join("\n");
+  }
+  const text = `${ctx.issue.title}\n${ctx.issue.body ?? ""}`.toLowerCase();
+  const existing = new Set(ctx.issue.labels.map((label) => label.name));
+  const matched: { keyword: string; label: string }[] = [];
+  const alreadyPresent: string[] = [];
+  for (const keyword of keywords) {
+    if (text.includes(keyword)) {
+      const label = rules[keyword] as string;
+      if (existing.has(label)) {
+        if (!alreadyPresent.includes(label)) alreadyPresent.push(label);
+      } else if (!matched.some((item) => item.label === label)) {
+        matched.push({ keyword, label });
+      }
+    }
+  }
+  if (matched.length === 0 && alreadyPresent.length === 0) {
+    return "No triage keywords matched this issue, so no labels were applied.";
+  }
+  const lines: string[] = [];
+  if (matched.length > 0) {
+    await ctx.client.addLabels(
+      ctx.owner,
+      ctx.repo,
+      ctx.issueNumber,
+      matched.map((item) => item.label),
+    );
+    lines.push("Applied labels from the triage rules:", "");
+    for (const item of matched) {
+      lines.push(`- \`${item.label}\` (keyword: \`${item.keyword}\`)`);
+    }
+  }
+  if (alreadyPresent.length > 0) {
+    if (lines.length > 0) lines.push("");
+    lines.push(
+      `Already on this issue: ${alreadyPresent.map((label) => `\`${label}\``).join(", ")}.`,
+    );
+  }
+  return lines.join("\n");
 }
 
 async function runSummary(ctx: CommandContext): Promise<string> {
@@ -165,5 +224,7 @@ export async function handleCommand(ctx: CommandContext, parsed: ParsedCommand):
       return runClose(ctx);
     case "summary":
       return runSummary(ctx);
+    case "triage":
+      return runTriage(ctx);
   }
 }

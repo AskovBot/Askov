@@ -29,6 +29,12 @@ export function scaffoldFiles(type: ScaffoldType, name: string): GeneratedFile[]
       { path: "README.md", content: renderTemplate("api-readme.md.tpl", name) },
     ];
   }
+  if (type === "python-api") {
+    return [
+      { path: "main.py", content: renderTemplate("py-api-main.py.tpl", name) },
+      { path: "README.md", content: renderTemplate("py-api-readme.md.tpl", name) },
+    ];
+  }
   return [
     { path: "index.html", content: renderTemplate("site-index.html.tpl", name) },
     { path: "styles.css", content: renderTemplate("site-styles.css.tpl", name) },

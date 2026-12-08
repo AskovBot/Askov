@@ -74,4 +74,22 @@ describe("resolveConfig", () => {
     assert.equal(config.commands.label, false);
     assert.equal(config.commands.help, true);
   });
+
+  it("parses a triage map and lowercases its keywords", () => {
+    const config = resolveConfig(
+      parseYaml("triage:\n  Bug: bug\n  ERRO: bug\n  docs: documentation\n"),
+    );
+    assert.deepEqual(config.triage, { bug: "bug", erro: "bug", docs: "documentation" });
+    assert.equal(config.commands.triage, true);
+  });
+
+  it("accepts python-api as a scaffold default", () => {
+    const config = resolveConfig({ scaffold: { default: "python-api" } });
+    assert.equal(config.scaffold.default, "python-api");
+  });
+
+  it("ignores an invalid triage map", () => {
+    const config = resolveConfig({ triage: "not-a-map" });
+    assert.deepEqual(config.triage, {});
+  });
 });

@@ -1,7 +1,7 @@
 import type { GitHubClient } from "./github.js";
 
 export type Locale = "en" | "pt-br" | "es";
-export type ScaffoldType = "node-api" | "static-site";
+export type ScaffoldType = "node-api" | "static-site" | "python-api";
 
 export interface AskovConfig {
   language: Locale;
@@ -11,8 +11,10 @@ export interface AskovConfig {
     label: boolean;
     close: boolean;
     summary: boolean;
+    triage: boolean;
   };
   labels: Record<string, string>;
+  triage: Record<string, string>;
   replies: {
     welcome?: string;
     unknown?: string;
@@ -24,7 +26,7 @@ export interface AskovConfig {
 }
 
 export const LOCALES: readonly Locale[] = ["en", "pt-br", "es"];
-export const SCAFFOLD_TYPES: readonly ScaffoldType[] = ["node-api", "static-site"];
+export const SCAFFOLD_TYPES: readonly ScaffoldType[] = ["node-api", "static-site", "python-api"];
 
 export const DEFAULT_CONFIG: AskovConfig = {
   language: "en",
@@ -34,8 +36,10 @@ export const DEFAULT_CONFIG: AskovConfig = {
     label: true,
     close: true,
     summary: true,
+    triage: true,
   },
   labels: {},
+  triage: {},
   replies: {},
   scaffold: {
     default: "node-api",
@@ -160,7 +164,7 @@ export function resolveConfig(raw: unknown): AskovConfig {
     config.language = raw.language as Locale;
   }
   if (isRecord(raw.commands)) {
-    for (const key of ["help", "scaffold", "label", "close", "summary"] as const) {
+    for (const key of ["help", "scaffold", "label", "close", "summary", "triage"] as const) {
       if (typeof raw.commands[key] === "boolean") {
         config.commands[key] = raw.commands[key];
       }
@@ -169,6 +173,13 @@ export function resolveConfig(raw: unknown): AskovConfig {
   if (isRecord(raw.labels)) {
     for (const [key, value] of Object.entries(raw.labels)) {
       if (typeof value === "string") config.labels[key] = value;
+    }
+  }
+  if (isRecord(raw.triage)) {
+    for (const [key, value] of Object.entries(raw.triage)) {
+      if (typeof value === "string" && key.trim() !== "" && value.trim() !== "") {
+        config.triage[key.toLowerCase()] = value;
+      }
     }
   }
   if (isRecord(raw.replies)) {

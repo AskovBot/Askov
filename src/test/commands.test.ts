@@ -144,6 +144,62 @@ describe("handleCommand", () => {
     assert.match(reply, /Created files/);
   });
 
+  it("scaffold python-api creates a Python project", async () => {
+    const api = new FakeApi();
+    const reply = await handleCommand(context(api), { name: "scaffold", args: ["python-api"], raw: "scaffold python-api" });
+    const paths = api.createdFiles.map((file) => file.path);
+    assert.ok(paths.includes("askov-generated/main.py"));
+    assert.ok(paths.includes("askov-generated/README.md"));
+    const main = api.createdFiles.find((file) => file.path === "askov-generated/main.py")?.content ?? "";
+    assert.match(main, /\/api\/health/);
+    assert.match(reply, /Created files/);
+  });
+
+  it("triage applies labels for keywords in the title and body", async () => {
+    const api = new FakeApi();
+    const ctx = context(api);
+    ctx.config.triage = { broken: "defect", steps: "repro" };
+    const reply = await handleCommand(ctx, { name: "triage", args: [], raw: "triage" });
+    assert.deepEqual(api.labelsAdded, ["defect", "repro"]);
+    assert.match(reply, /Applied labels/);
+    assert.match(reply, /`defect` \(keyword: `broken`\)/);
+  });
+
+  it("triage without configured rules explains how to configure it", async () => {
+    const api = new FakeApi();
+    const reply = await handleCommand(context(api), { name: "triage", args: [], raw: "triage" });
+    assert.deepEqual(api.labelsAdded, []);
+    assert.match(reply, /No triage rules are configured/);
+    assert.match(reply, /triage:/);
+  });
+
+  it("triage with no matching keyword applies nothing", async () => {
+    const api = new FakeApi();
+    const ctx = context(api);
+    ctx.config.triage = { docs: "documentation" };
+    const reply = await handleCommand(ctx, { name: "triage", args: [], raw: "triage" });
+    assert.deepEqual(api.labelsAdded, []);
+    assert.match(reply, /No triage keywords matched/);
+  });
+
+  it("triage reports labels that are already on the issue", async () => {
+    const api = new FakeApi();
+    const ctx = context(api);
+    ctx.config.triage = { broken: "bug" };
+    const reply = await handleCommand(ctx, { name: "triage", args: [], raw: "triage" });
+    assert.deepEqual(api.labelsAdded, []);
+    assert.match(reply, /Already on this issue: `bug`/);
+  });
+
+  it("triage disabled is refused", async () => {
+    const api = new FakeApi();
+    const ctx = context(api);
+    ctx.config.commands.triage = false;
+    ctx.config.triage = { broken: "bug" };
+    const reply = await handleCommand(ctx, { name: "triage", args: [], raw: "triage" });
+    assert.deepEqual(api.labelsAdded, []);
+    assert.match(reply, /disabled/);
+  });
   it("scaffold skips files that already exist", async () => {
     const api = new FakeApi();
     api.existingFiles.add("askov-generated/README.md");

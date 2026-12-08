@@ -13,10 +13,14 @@ commands in issues and pull requests, and scaffolds code into the repository.
     repository (files under the configured directory).
   - `@askovbot scaffold site` — generate a small static website in the
     repository.
+  - `@askovbot scaffold python-api` — generate a small Python REST API
+    (standard library only) in the repository.
   - `@askovbot label <name>` — add a label to the issue or pull request.
   - `@askovbot close` — close the issue or pull request.
   - `@askovbot summary` — summarize the issue or pull request (state,
     labels, participants, comment count).
+  - `@askovbot triage` — apply labels from the issue title and body using
+    the `triage` keyword map in `askov.yml`.
 - Reads per-repository configuration from `askov.yml` (see
   [askov-config](https://github.com/AskovBot/askov-config)). When the file
   does not exist, built-in defaults are used.
@@ -74,7 +78,24 @@ The server listens on:
 
 Commands are enabled or disabled per repository through `askov.yml`
 (`commands.help`, `commands.scaffold`, `commands.label`, `commands.close`,
-`commands.summary`). A disabled command gets a short reply saying so.
+`commands.summary`, `commands.triage`). A disabled command gets a short
+reply saying so.
+
+## Triage
+
+The `triage` command reads the issue title and body and applies labels
+for the keywords found there, using the `triage` map in `askov.yml`:
+
+```yaml
+triage:
+  bug: bug
+  erro: bug
+  docs: documentation
+```
+
+Keywords are matched case-insensitively. A label that is already on the
+issue is reported, not applied twice. When no `triage` map is configured,
+the command replies explaining how to add one.
 
 ## Development
 
