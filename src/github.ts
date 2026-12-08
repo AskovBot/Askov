@@ -23,20 +23,37 @@ export interface RepoFile {
 }
 
 export interface GitHubClientOptions {
-  token: string;
+  /**
+   * Static token (personal access token). Either `token` or `getToken`
+   * is required. When `getToken` is given it wins: the token is resolved
+   * on every request, which is how GitHub App installation tokens
+   * (short-lived, refreshed automatically) are used.
+   */
+  token?: string;
+  getToken?: () => Promise<string>;
   baseUrl?: string;
   fetchImpl?: typeof fetch;
 }
 
 export class GitHubClient {
-  private token: string;
+  private token: string | null;
+  private getToken: (() => Promise<string>) | null;
   private baseUrl: string;
   private fetchImpl: typeof fetch;
 
   constructor(options: GitHubClientOptions) {
-    this.token = options.token;
+    if (options.token === undefined && options.getToken === undefined) {
+      throw new Error("GitHubClient needs a token or a getToken provider.");
+    }
+    this.token = options.token ?? null;
+    this.getToken = options.getToken ?? null;
     this.baseUrl = options.baseUrl ?? "https://api.github.com";
     this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  private async resolveToken(): Promise<string> {
+    if (this.getToken !== null) return this.getToken();
+    return this.token as string;
   }
 
   private async request(
@@ -44,11 +61,12 @@ export class GitHubClient {
     method: string,
     body?: unknown,
   ): Promise<{ status: number; data: unknown }> {
+    const token = await this.resolveToken();
     const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
       method,
       headers: {
         Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${this.token}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         "User-Agent": "askov",
         "X-GitHub-Api-Version": "2022-11-28",

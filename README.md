@@ -25,6 +25,8 @@ commands in issues and pull requests, and scaffolds code into the repository.
   [askov-config](https://github.com/AskovBot/askov-config)). When the file
   does not exist, built-in defaults are used.
 - Verifies webhook signatures with HMAC-SHA256 when a webhook secret is set.
+- Authenticates to GitHub either as a GitHub App (recommended) or with a
+  personal access token (see [Authentication](#authentication)).
 
 The bot runs on Node.js with no runtime dependencies — the GitHub API is
 called with the built-in `fetch`.
@@ -41,14 +43,17 @@ npm run build
 ## Run
 
 ```sh
-GITHUB_TOKEN=ghp_... WEBHOOK_SECRET=... PORT=3000 npm start
+ASKOV_APP_ID=... ASKOV_PRIVATE_KEY=... ASKOV_INSTALLATION_ID=... WEBHOOK_SECRET=... PORT=3000 npm start
 ```
 
 Environment variables:
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | Yes | Personal access token (or app token) with access to the repositories the bot should work in. |
+| `ASKOV_APP_ID` | For GitHub App mode | ID of the GitHub App. |
+| `ASKOV_PRIVATE_KEY` | For GitHub App mode | Private key of the GitHub App: the `.pem` contents, or the path of the `.pem` file. Never commit it to a repository. |
+| `ASKOV_INSTALLATION_ID` | For GitHub App mode | Installation ID of the GitHub App. |
+| `GITHUB_TOKEN` | Only when App mode is not used | Personal access token with access to the repositories the bot should work in. |
 | `WEBHOOK_SECRET` | No, recommended | Secret configured on the GitHub webhook. Without it, webhook signatures are not verified. |
 | `PORT` | No | Port the server listens on. Default: `3000`. |
 
@@ -57,7 +62,58 @@ The server listens on:
 - `GET /` — a small status document.
 - `POST /webhooks/github` — the GitHub webhook endpoint.
 
+## Authentication
+
+Askov has two ways to authenticate to the GitHub API. GitHub App mode
+wins when `ASKOV_APP_ID`, `ASKOV_PRIVATE_KEY` and
+`ASKOV_INSTALLATION_ID` are all set; otherwise the bot falls back to the
+personal access token in `GITHUB_TOKEN`.
+
+### GitHub App (recommended)
+
+The bot runs as a GitHub App, so it acts with the App's own identity and
+permissions instead of a personal account, and its installation token is
+short-lived (one hour) and refreshed automatically.
+
+1. Register the App on GitHub (another agent is doing this; the install
+   URL will be `https://github.com/apps/askovbot/installations/new`).
+   The App needs these repository permissions: Issues (read and write),
+   Pull requests (read and write), Contents (read and write), Metadata
+   (read). Subscribe it to the `issue_comment`, `issues` and
+   `pull_request` events.
+2. Install the App on the repositories Askov should work in.
+3. Set `ASKOV_APP_ID`, `ASKOV_PRIVATE_KEY` and `ASKOV_INSTALLATION_ID`
+   on the server. `ASKOV_PRIVATE_KEY` accepts the `.pem` contents
+   (newlines may be escaped as `\n`) or the path of the `.pem` file.
+   Keep the private key out of every repository and out of version
+   control.
+4. Configure the webhook on the App with the payload URL
+   `https://your-host/webhooks/github`, content type `application/json`,
+   and the same secret as `WEBHOOK_SECRET`.
+
+### Personal access token
+
+Set `GITHUB_TOKEN` to a personal access token of an account with Write
+access to the repositories the bot should work in. Nothing else changes:
+commands, configuration and the webhook work the same way.
+
 ## Add Askov to a repository
+
+### With the GitHub App
+
+1. Deploy this server somewhere reachable from GitHub (any host that runs
+   Node.js) and note its public URL.
+2. Install the App on the repository at
+   `https://github.com/apps/askovbot/installations/new`.
+3. The App's webhook is already configured on the App itself; no
+   per-repository webhook is needed.
+4. Optional: add an `askov.yml` file at the repository root or at
+   `.github/askov.yml` to configure the bot. The format, the field list and
+   ready-made presets live in the
+   [askov-config](https://github.com/AskovBot/askov-config) repository.
+5. Write `@askovbot help` in an issue comment to check that it answers.
+
+### With a personal access token
 
 1. Deploy this server somewhere reachable from GitHub (any host that runs
    Node.js) and note its public URL.

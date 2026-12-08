@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createWebhookServer } from "./server.js";
+import { resolveAuth } from "./github-app.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8")) as {
@@ -17,7 +18,16 @@ Usage:
   askov --version    Show the version
 
 Environment variables:
-  GITHUB_TOKEN     Personal access token (or app token) with repo access. Required.
+  ASKOV_APP_ID       GitHub App ID. With ASKOV_PRIVATE_KEY and
+                     ASKOV_INSTALLATION_ID, the bot authenticates as a
+                     GitHub App (recommended). Takes priority over
+                     GITHUB_TOKEN when all three are set.
+  ASKOV_PRIVATE_KEY  Private key of the GitHub App: the .pem contents,
+                     or the path of the .pem file. Never commit it.
+  ASKOV_INSTALLATION_ID
+                     Installation ID of the GitHub App.
+  GITHUB_TOKEN       Personal access token with repo access. Used when
+                     the GitHub App variables are not set.
   WEBHOOK_SECRET   Secret configured on the GitHub webhook. Optional, but
                    recommended: without it, webhook signatures are not verified.
   PORT             Port the server listens on. Default: 3000.
@@ -44,9 +54,13 @@ function main(): void {
     process.exit(1);
   }
 
-  const token = process.env.GITHUB_TOKEN ?? "";
-  if (token === "") {
-    console.error("GITHUB_TOKEN is required. See `askov --help`.");
+  const auth = resolveAuth(process.env);
+  if (auth === null) {
+    console.error(
+      "No GitHub authentication configured. Set ASKOV_APP_ID, ASKOV_PRIVATE_KEY and " +
+        "ASKOV_INSTALLATION_ID (GitHub App mode), or GITHUB_TOKEN (personal access token). " +
+        "See `askov --help`.",
+    );
     process.exit(1);
   }
   const webhookSecret = process.env.WEBHOOK_SECRET ?? null;
@@ -54,9 +68,17 @@ function main(): void {
     console.warn("Warning: WEBHOOK_SECRET is not set, webhook signatures will not be verified.");
   }
   const port = Number(process.env.PORT ?? 3000);
-  const server = createWebhookServer({ port, token, webhookSecret });
+  const server =
+    auth.kind === "app"
+      ? createWebhookServer({ port, getToken: () => auth.auth.getToken(), webhookSecret })
+      : createWebhookServer({ port, token: auth.token, webhookSecret });
   server.listen(port, () => {
     console.log(`Askov ${pkg.version} listening on http://localhost:${port}/`);
+    console.log(
+      auth.kind === "app"
+        ? "Authentication: GitHub App"
+        : "Authentication: personal access token (GITHUB_TOKEN)",
+    );
     console.log(`Webhook endpoint: http://localhost:${port}/webhooks/github`);
   });
 }

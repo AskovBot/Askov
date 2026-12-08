@@ -6,7 +6,14 @@ import { handleCommand, parseCommand } from "./commands.js";
 
 export interface ServerOptions {
   port: number;
-  token: string;
+  /**
+   * Authentication for the GitHub API. Either a static `token`
+   * (personal access token) or a `getToken` provider (GitHub App
+   * installation token, refreshed automatically). `getToken` wins
+   * when both are given.
+   */
+  token?: string;
+  getToken?: () => Promise<string>;
   webhookSecret: string | null;
 }
 
@@ -39,7 +46,7 @@ async function handleIssueComment(options: ServerOptions, payload: IssueCommentP
   const issueNumber = payload.issue?.number;
   if (!owner || !repo || issueNumber === undefined) return;
 
-  const client = new GitHubClient({ token: options.token });
+  const client = new GitHubClient({ token: options.token, getToken: options.getToken });
   const config = await loadRepoConfig(client, owner, repo);
   const issue = await client.getIssue(owner, repo, issueNumber);
   const reply = await handleCommand(
