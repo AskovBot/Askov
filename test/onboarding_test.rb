@@ -1,3 +1,19 @@
+# Askov, a Github Bot
+# Copyright (C) 2026 AskovBot
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 require_relative "test_helper"
 require "json"
 
@@ -29,6 +45,17 @@ class OnboardingTest < Minitest::Test
     assert Askov::Onboarding.skip_path?("archive.zip")
     assert Askov::Onboarding.skip_path?("package-lock.json")
     assert Askov::Onboarding.skip_path?("app.min.js")
+    # Secrets are never read, for the user's safety.
+    assert Askov::Onboarding.skip_path?(".env")
+    assert Askov::Onboarding.skip_path?(".env.local")
+    assert Askov::Onboarding.skip_path?("config/.env")
+    assert Askov::Onboarding.skip_path?("certs/server.pem")
+    assert Askov::Onboarding.skip_path?("private.key")
+    assert Askov::Onboarding.skip_path?("certs/server.p12")
+    assert Askov::Onboarding.skip_path?("credentials.json")
+    assert Askov::Onboarding.skip_path?(".aws/credentials")
+    assert Askov::Onboarding.skip_path?(".npmrc")
+    assert Askov::Onboarding.skip_path?(".ssh/id_rsa")
     refute Askov::Onboarding.skip_path?("src/index.ts")
     refute Askov::Onboarding.skip_path?(".github/askov.yml")
     refute Askov::Onboarding.skip_path?("README.md")

@@ -1,3 +1,19 @@
+# Askov, a Github Bot
+# Copyright (C) 2026 AskovBot
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 require_relative "openrouter"
 
 module Askov
@@ -59,13 +75,26 @@ module Askov
 
     STORE = Store.new
 
+    # Secret and credential files are never read: Askov must not send a
+    # user's secrets to OpenRouter (or anywhere else) during onboarding.
+    SECRET_BASENAMES = %w[
+      credentials .npmrc .netrc
+      id_rsa id_ed25519 id_ecdsa id_dsa
+    ].freeze
+
+    SECRET_EXTENSIONS = %w[pem key p12 pfx].freeze
+
     def self.skip_path?(path)
       parts = path.split("/")
       return true if parts.any? { |part| SKIP_DIRS.include?(part) }
       return true if SKIP_FILES.include?(parts.last)
+      basename = parts.last
+      return true if basename == ".env" || basename.start_with?(".env.")
+      return true if SECRET_BASENAMES.include?(basename)
+      ext = File.extname(path).delete_prefix(".").downcase
+      return true if SECRET_EXTENSIONS.include?(ext)
       return true if path.end_with?(".min.js", ".min.css")
 
-      ext = File.extname(path).delete_prefix(".").downcase
       BINARY_EXTENSIONS.include?(ext)
     end
 
