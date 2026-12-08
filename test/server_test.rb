@@ -133,11 +133,10 @@ class ServerTest < Minitest::Test
       openrouter_transport: openrouter_transport
     )
     thread = Thread.new { server.start }
-    # WEBrick binds port 0 to an ephemeral port; read it back.
+    # Port 0 binds an ephemeral port; read it back.
     port = nil
     50.times do
-      listeners = server.instance_variable_get(:@server).listeners
-      port = listeners.first&.addr&.dig(1)
+      port = server.port
       break if port && port != 0
 
       sleep 0.05

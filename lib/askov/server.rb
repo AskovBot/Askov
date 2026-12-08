@@ -1,6 +1,6 @@
 require "json"
 require "openssl"
-require "webrick"
+require "socket"
 
 require_relative "config"
 require_relative "commands"
@@ -90,7 +90,12 @@ module Askov
       end
     end
 
+    # Minimal HTTP server on the Ruby standard library (TCPServer). WEBrick
+    # is a bundled gem since Ruby 3.0 and is not guaranteed to be installed,
+    # so the server is built on the socket library instead. No gems required.
     class WebhookServer
+      attr_reader :port
+
       def initialize(port:, token: nil, get_token: nil, webhook_secret: nil, client_factory: nil,
                      openrouter_api_key: nil, openrouter_model: nil, openrouter_transport: nil)
         @port = port
@@ -103,71 +108,120 @@ module Askov
           openrouter_model: openrouter_model,
           openrouter_transport: openrouter_transport
         }
-        @server = WEBrick::HTTPServer.new(
-          Port: port,
-          Logger: WEBrick::Log.new(File::NULL),
-          AccessLog: []
-        )
-        mount_routes
-      end
-
-      def mount_routes
-        @server.mount_proc "/" do |request, response|
-          if request.request_method == "GET" && request.path == "/"
-            json_response(response, 200, { "name" => "askov", "status" => "ok" })
-          elsif request.request_method == "POST" && request.path == "/webhooks/github"
-            handle_webhook(request, response)
-          else
-            json_response(response, 404, { "error" => "Not found" })
-          end
-        end
-      end
-
-      def handle_webhook(request, response)
-        payload = request.body || ""
-        secret = @options[:webhook_secret]
-        unless secret.nil?
-          signature = request["X-Hub-Signature-256"]
-          unless Server.verify_signature(secret, payload, signature)
-            json_response(response, 401, { "error" => "Invalid signature" })
-            return
-          end
-        end
-
-        event = request["X-GitHub-Event"] || ""
-        # Answer fast; the work happens in the background.
-        json_response(response, 200, { "ok" => true })
-        return if event == "ping"
-
-        Thread.new do
-          begin
-            payload = JSON.parse(payload)
-            if event == "issue_comment"
-              Server.handle_issue_comment(@options, payload)
-            elsif event == "installation"
-              Server.handle_installation(@options, payload)
-            end
-          rescue StandardError => e
-            warn "Failed to handle #{event}: #{e.class}: #{e.message}"
-          end
-        end
-      end
-
-      def json_response(response, status, data)
-        body = JSON.generate(data)
-        response.status = status
-        response["Content-Type"] = "application/json; charset=utf-8"
-        response.body = body
+        @listener = nil
+        @running = false
       end
 
       def start
         trap("INT") { shutdown }
         trap("TERM") { shutdown }
-        @server.start
+        @listener = TCPServer.new("127.0.0.1", @port)
+        @port = @listener.addr[1]
+        @running = true
+        while @running
+          begin
+            connection = @listener.accept
+          rescue IOError, Errno::EINVAL
+            break
+          end
+          Thread.new(connection) { |conn| handle_connection(conn) }
+        end
+      ensure
+        @listener&.close
+        @listener = nil
       end
 
       def shutdown
-        @server.shutdown
+        @running = false
+        @listener&.close
+      rescue IOError
+        nil
+      end
+
+      private
+
+      def handle_connection(connection)
+        request_line = connection.gets
+        return if request_line.nil?
+
+        method, path, _version = request_line.split(" ", 3)
+        headers = read_headers(connection)
+        body = read_body(connection, headers)
+        status, data = dispatch(method, path, headers, body)
+        write_response(connection, status, data)
+      rescue StandardError => e
+        warn "Failed to handle HTTP request: #{e.class}: #{e.message}"
+      ensure
+        connection.close
+      end
+
+      def read_headers(connection)
+        headers = {}
+        while (line = connection.gets)
+          line = line.chomp
+          break if line.empty?
+
+          name, value = line.split(":", 2)
+          headers[name.strip.downcase] = value.strip if name && value
+        end
+        headers
+      end
+
+      def read_body(connection, headers)
+        length = (headers["content-length"] || "0").to_i
+        return "" if length <= 0
+
+        connection.read(length) || ""
+      end
+
+      def dispatch(method, path, headers, body)
+        if method == "GET" && path == "/"
+          [200, { "name" => "askov", "status" => "ok" }]
+        elsif method == "POST" && path == "/webhooks/github"
+          handle_webhook(headers, body)
+        else
+          [404, { "error" => "Not found" }]
+        end
+      end
+
+      def handle_webhook(headers, body)
+        payload = body || ""
+        secret = @options[:webhook_secret]
+        unless secret.nil?
+          signature = headers["x-hub-signature-256"]
+          unless Server.verify_signature(secret, payload, signature)
+            return [401, { "error" => "Invalid signature" }]
+          end
+        end
+
+        event = headers["x-github-event"] || ""
+        # Answer fast; the work happens in the background.
+        return [200, { "ok" => true }] if event == "ping"
+
+        Thread.new do
+          begin
+            parsed = JSON.parse(payload)
+            if event == "issue_comment"
+              Server.handle_issue_comment(@options, parsed)
+            elsif event == "installation"
+              Server.handle_installation(@options, parsed)
+            end
+          rescue StandardError => e
+            warn "Failed to handle #{event}: #{e.class}: #{e.message}"
+          end
+        end
+        [200, { "ok" => true }]
+      end
+
+      def write_response(connection, status, data)
+        body = JSON.generate(data)
+        reason = { 200 => "OK", 401 => "Unauthorized", 404 => "Not Found" }[status] || "OK"
+        connection.write(
+          "HTTP/1.1 #{status} #{reason}\r\n" \
+          "Content-Type: application/json; charset=utf-8\r\n" \
+          "Content-Length: #{body.bytesize}\r\n" \
+          "Connection: close\r\n\r\n#{body}"
+        )
       end
     end
 

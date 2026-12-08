@@ -4,7 +4,7 @@ Askov is a GitHub automation bot. Add it to a repository and it answers
 commands in issues and pull requests, and scaffolds code into the repository.
 
 This is the Ruby implementation, using only the Ruby standard library
-(WEBrick, Net::HTTP, OpenSSL, Psych, Minitest). No gems are required.
+(TCPServer, Net::HTTP, OpenSSL, Psych, Minitest). No gems are required.
 
 ## What it does
 
