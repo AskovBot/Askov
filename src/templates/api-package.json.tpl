@@ -1,0 +1,1 @@
+{"description":"A small TypeScript REST API.","devDependencies":{"@types/node":"^22.0.0","typescript":"^5.9.0"},"engines":{"node":">=20"},"license":"MIT","main":"dist/index.js","name":"{{NAME}}","scripts":{"build":"tsc","start":"node dist/index.js","typecheck":"tsc --noEmit"},"type":"module","version":"0.1.0"}
