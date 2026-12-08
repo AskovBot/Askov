@@ -91,6 +91,7 @@ module Askov
       basename = parts.last
       return true if basename == ".env" || basename.start_with?(".env.")
       return true if SECRET_BASENAMES.include?(basename)
+      return true if basename.start_with?("credentials.")
       ext = File.extname(path).delete_prefix(".").downcase
       return true if SECRET_EXTENSIONS.include?(ext)
       return true if path.end_with?(".min.js", ".min.css")
